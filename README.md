@@ -4,7 +4,7 @@
 
 A 3D endless runner for phones and computers. Steer a runaway robot across three tram lines in a rainy neon city, with a security drone right behind you. It installs like an app and plays offline.
 
-![Running along the tram roofs](public/screenshots/phone-run.jpg)
+![Rolling between two rows of trams](public/screenshots/phone-run.jpg)
 
 ## How to play
 
