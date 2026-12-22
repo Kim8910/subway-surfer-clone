@@ -1,6 +1,6 @@
 # Loose Bolt
 
-<img src="public/icons/icon-192.png" width="96" alt="Loose Bolt app icon: a smiling robot head in front of a coral moon">
+<img src="public/icons/robot-192.png" width="96" alt="Loose Bolt app icon: a smiling 3D robot with a loose gold bolt, in front of a coral moon">
 
 A 3D endless runner for phones and computers. Steer a runaway robot across three tram lines in a rainy neon city, with a security drone right behind you. It installs like an app and plays offline.
 
