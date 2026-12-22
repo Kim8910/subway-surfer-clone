@@ -37,7 +37,8 @@ Import this repository at [vercel.com/new](https://vercel.com/new) and press Dep
 | --- | --- |
 | `public/index.html` | Page, menus and styles |
 | `public/js/sim.js` | Rules: speed, obstacles, collisions, missions |
-| `public/js/models.js` | Voxel models and city blocks |
+| `public/js/look.js` | Shaders for light, reflections and the wet road, and the model-building tools |
+| `public/js/models.js` | The robot, obstacles, trams and city blocks |
 | `public/js/game.js` | Drawing, input, lives, menus, saving |
 | `public/js/audio.js` | Music and effects, generated live |
 | `public/js/pwa.js` | Install button and service worker sign-up |
@@ -50,4 +51,4 @@ Progress is saved in the player's browser (`localStorage`), so it stays on that 
 
 ## Third-party parts
 
-[three.js](https://threejs.org) (MIT), [Bungee](https://fonts.google.com/specimen/Bungee) and [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch) (SIL Open Font License). Their licences are next to the files.
+[three.js](https://threejs.org) (MIT), [Lilita One](https://fonts.google.com/specimen/Lilita+One), [Tilt Neon](https://fonts.google.com/specimen/Tilt+Neon) and [Nunito](https://fonts.google.com/specimen/Nunito) (SIL Open Font License). Their licences are next to the files.

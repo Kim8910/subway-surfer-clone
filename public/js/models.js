@@ -1,139 +1,129 @@
-// Loose Bolt: every model is a list of boxes, merged into one mesh with its light painted on.
-const C = {
-  ink: '#06181a', slate: '#16393d', steel: '#2b5a5f', teal: '#12787a', ice: '#c9fff6', white: '#eef6ee',
-  coral: '#ff5b45', brick: '#a83226', lime: '#d6ff3f', pink: '#ff3d8b', warm: '#ffd08a', gold: '#ffd93b', dark: '#0a2225', fog: '#173f44'
-};
-const BEND = { value: new THREE.Vector2(0, -.0006) };
-// Bends the far end of the street away, so the city rolls up over the horizon.
-function bendy(m) {
-  m.onBeforeCompile = s => {
-    s.uniforms.uBend = BEND;
-    s.vertexShader = 'uniform vec2 uBend;\n' + s.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\nfloat bz = min(0., mvPosition.z + 8.); gl_Position = projectionMatrix * (mvPosition + vec4(uBend * bz * bz, 0., 0.));');
-  };
-  return m;
-}
-const MAT = bendy(new THREE.MeshBasicMaterial({ vertexColors: true }));
-
-const col = c => new THREE.Color(c);
-// box: [centre x, bottom y, centre z, width, height, depth, colour, glows?, faces?]
-const FACES = {
-  Y: [1.12, [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]]], y: [.35, [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]],
-  Z: [.88, [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], z: [.7, [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]],
-  X: [.62, [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]]], x: [.62, [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]]]
-};
-function vox(list, street) {
-  const pos = [], cl = [], idx = [];
-  const glowA = col(C.coral), glowB = col(C.teal);
-  for (const [x, y, z, w, h, d, c, glow, only] of list) {
-    const base = col(c);
-    for (const f of only || 'YZzXx') {
-      const [sh, pts] = FACES[f], n = pos.length / 3;
-      for (const [a, b, e] of pts) {
-        const py = y + b * h; pos.push(x + (a - .5) * w, py, z + (e - .5) * d);
-        const k = glow ? 1 : sh; let r = base.r * k, g = base.g * k, bl = base.b * k;
-        if (street && !glow) {                       // light spilling up from the street
-          const s = Math.exp(-py / 5) * .3, q = z % 12 > 6 ? glowA : glowB;
-          r += q.r * s; g += q.g * s; bl += q.b * s;
-        }
-        cl.push(Math.min(1, r), Math.min(1, g), Math.min(1, bl));
-      }
-      idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3));
-  g.setIndex(idx); return g;
-}
-
-const FONT = { A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', K: '101101110101101', L: '100100100100111', M: '101111111101101', N: '110101101101101', O: '111101101101111', P: '111101111100100', R: '110101110101101', S: '011100010001110', T: '111010010010010', U: '101101101101111', V: '101101101101010', Y: '101101010010010', 2: '110001010100111', 4: '101101111001001', 7: '111001010010010', 8: '111101111101111' };
-// letters built from cubes, facing the runner; down = stacked like a shop sign
-function words(t, x, y, z, u, c, down) {
-  const out = []; [...t].forEach((ch, i) => [...(FONT[ch] || '')].forEach((b, j) => {
-    if (b === '1') out.push([x + (j % 3 - 1) * u + (down ? 0 : (i - (t.length - 1) / 2) * 4 * u), y - (j / 3 | 0) * u - (down ? i * 6 * u : 0), z, u * .92, u * .92, u * .7, c, 1, 'ZXxYy']);
-  })); return out;
-}
-
-const MODEL = {};
+// Loose Bolt: the models, built from smooth shapes. Sizes match the collision rules in sim.js.
+const MODEL = {}, METAL = { m: 1, g: .85 }, SHINY = { g: .95 }, SOFT = { g: .35 }, LIT = { e: 1, g: .4 };
 {
-  const hz = (y, a, b, w = 2.1) => [...Array(6)].map((_, i) => [(i - 2.5) * w / 6, y, .26, w / 6, .3, .06, i % 2 ? a : b, 1, 'ZYXx']);
-  // jump: low, lime
-  MODEL.b = vox([[-.9, 0, 0, .28, .95, .5, C.steel], [.9, 0, 0, .28, .95, .5, C.steel], [0, .3, 0, 2.1, .5, .44, C.slate], [0, .8, 0, 2.2, .16, .54, C.lime, 1],
-    ...hz(.4, C.ink, C.lime), [-.9, .96, 0, .2, .2, .2, C.white, 1], [.9, .96, 0, .2, .2, .2, C.white, 1]]);
-  // roll: hangs, pink
-  const chev = [0, 1, 2].flatMap(i => [-1, 1].map(s => [s * (.2 + i * .24), 1.62 + i * .24, .3, .26, .26, .08, C.white, 1, 'Z']));
-  MODEL.g = vox([[-1.02, 0, 0, .18, 3.3, .4, C.steel], [1.02, 0, 0, .18, 3.3, .4, C.steel], [0, 1.2, 0, 1.9, 1.75, .5, '#7d1c4b'], [0, 1.2, .02, 2, .14, .56, C.pink, 1, 'YyZzXx'], [0, 2.85, .02, 2.2, .14, .56, C.pink, 1],
-    [-.9, 1.3, .04, .1, 1.6, .5, C.pink, 1], [.9, 1.3, .04, .1, 1.6, .5, C.pink, 1], ...chev, [0, 3, 0, 2.3, .3, .5, C.steel]]);
-  // go round: crates with a cross
-  const cross = [-2, -1, 0, 1, 2].flatMap(i => (i ? [[i, i], [i, -i]] : [[0, 0]]).map(([a, b]) => [a * .24, .95 + b * .24, .93, .25, .25, .06, C.coral, 1, 'Z']));
-  MODEL.f = vox([[0, 0, 0, 2.1, 1.85, 1.8, '#1f5257'], [0, 0, 0, 2.2, .18, 1.9, C.ink], [0, 1.7, 0, 2.2, .2, 1.9, C.steel], [-1, 0, .02, .16, 1.85, 1.86, C.steel], [1, 0, .02, .16, 1.85, 1.86, C.steel],
-    ...cross, [-.35, 1.9, -.1, 1.3, 1.2, 1.4, C.brick], [-.35, 2.98, -.1, 1.4, .14, 1.5, C.coral], [-.35, 2.35, .62, .7, .2, .06, C.warm, 1, 'Z'], [.68, 1.9, .2, .6, .65, .7, '#2f7f7d'], [.68, 2.05, .56, .3, .2, .05, C.lime, 1, 'Z']]);
-  const tram = (body, dark, sign, on) => {
-    const b = [[0, .35, -6.5, 2.06, 2.4, 13, body], [0, .1, -6.5, 1.8, .3, 12.4, C.ink], [0, 2.75, -6.5, 1.9, .22, 12.8, dark], [0, .85, -6.5, 2.1, .16, 13.04, on ? C.white : C.ice, 1],
-      [0, 1.35, .02, 1.7, .95, .1, '#0b2b30', 0, 'Z'], [-.35, 1.7, .08, .5, .45, .02, on ? C.warm : '#2f7f86', 1, 'Z'], [0, 2.38, .06, 1.3, .34, .06, C.ink],
-      ...words(sign, 0, 2.6, .1, .055, on ? C.white : C.lime), [0, .2, .1, 1.7, .25, .2, dark]];
-    for (const s of [-1, 1]) {
-      b.push([s * .72, 1, .06, .36, .24, .1, on ? '#ffffff' : C.coral, 1]);
-      for (let i = 0; i < 6; i++) b.push([s * 1.04, 1.3, -1.6 - i * 2, .04, .95, 1.5, i % 3 === 1 ? '#0f3a40' : on ? C.warm : '#8fe5dc', 1, 'Xx']);
-    }
-    for (let i = 0; i < 4; i++) b.push([0, 2.97, -2 - i * 3.1, 1.3, .06, 1.6, C.steel]);
-    for (const s of [-1, 1]) b.push([s * .93, 2.92, -6.5, .07, .1, 12.8, on ? C.coral : C.lime, 1]);
-    return vox(b);
-  };
-  MODEL.trams = [tram(C.teal, '#0c4f52', 'DEPOT', 0), tram('#cfe3dc', '#5b8285', 'OFF', 0), tram('#2a4f73', '#17304a', 'NIGHT', 0)];
-  MODEL.express = tram(C.coral, C.brick, 'FAST', 1);
-  const rb = [];
-  for (let i = 0; i < 10; i++) { rb.push([0, 0, -.25 - i * .5, 2.05, TOP * (i + 1) / 10 - .06, .5, i % 2 ? '#1f5257' : C.slate]); rb.push([0, TOP * (i + 1) / 10 - .1, -.05 - i * .5, i % 2 ? 1.1 : 2.05, .12, .12, C.lime, 1]); }
-  MODEL.r = vox(rb);
-  // bolts to collect are chunky hex nuts
-  MODEL.nut = vox([[0, .24, 0, .52, .2, .2, C.gold, 1], [0, -.44, 0, .52, .2, .2, C.gold, 1], [-.33, -.24, 0, .2, .48, .2, '#ffb52b', 1], [.33, -.24, 0, .2, .48, .2, '#ffe98a', 1], [-.24, .12, 0, .2, .2, .2, C.gold, 1], [.24, .12, 0, .2, .2, .2, '#ffe98a', 1], [-.24, -.32, 0, .2, .2, .2, '#ffb52b', 1], [.24, -.32, 0, .2, .2, .2, C.gold, 1]].map(b => { b[8] = 'YyZzXx'; return b; }));
-  MODEL.arch = vox([[-5.2, 0, 0, .5, 8.4, .5, C.slate], [5.2, 0, 0, .5, 8.4, .5, C.slate], [0, 8.2, 0, 11, .4, .5, C.slate], [0, 8.05, .1, 10.4, .14, .4, C.coral, 1, 'YyZzXx'], [-4.9, 0, .1, .1, 8, .2, C.coral, 1], [4.9, 0, .1, .1, 8, .2, C.coral, 1]]);
+  // jump: a low striped barrier with lamps
+  let k = new Kit();
+  for (const s of [-1, 1]) k.box(s * .86, 0, 0, .42, .16, .8, .07, C.rubber, SOFT).tube([s * .86, .1, 0], [s * .86, .82, 0], .09, C.steel, METAL);
+  k.box(0, .34, 0, 2.16, .48, .3, .14, C.white, { s: 3, ...SHINY });
+  for (let i = -2; i <= 2; i++) k.geo(new THREE.CapsuleGeometry(.075, .24, 3, 8), C.coral, { at: [i * .4, .58, .13], rot: [0, 0, -.6], ...SHINY });
+  k.tube([-1.02, .9, 0], [1.02, .9, 0], .075, C.lime, { ...LIT, n: 12 });
+  for (const s of [-1, 1]) k.ball(s * .86, 1.0, 0, .12, C.warm, { ...LIT, n: 14 });
+  MODEL.b = k.done(.5);
 
-  // robot, front faces -z
-  const L = .27;
-  MODEL.leg = vox([[0, -.42, 0, L, .42, .3, '#35686b'], [0, -.52, -.05, .34, .16, .46, C.coral], [0, -.3, 0, .3, .1, .33, C.ink]].map(b => { b[8] = 'YyZzXx'; return b; }));
-  MODEL.arm = vox([[0, -.4, 0, .2, .42, .22, '#35686b'], [0, -.56, 0, .26, .2, .28, C.coral], [0, -.02, 0, .26, .14, .28, C.white]].map(b => { b[8] = 'YyZzXx'; return b; }));
-  MODEL.torso = vox([[0, 0, 0, .82, .6, .52, C.white, 0, 'YyZzXx'], [0, 0, 0, .86, .12, .56, C.coral, 0, 'YyZzXx'], [0, .22, -.27, .34, .22, .04, C.lime, 1, 'z'],
-    [0, .06, .36, .56, .5, .22, '#35686b'], [-.13, .14, .48, .14, .34, .04, C.lime, 1, 'ZXx'], [.13, .14, .48, .14, .34, .04, C.lime, 1, 'ZXx']]);
-  MODEL.head = vox([[0, 0, 0, 1, .7, .8, C.white, 0, 'YyZzXx'], [0, .08, -.41, .84, .52, .04, C.ink, 1, 'z'], [0, .7, 0, .7, .08, .56, C.coral], [-.55, .18, 0, .14, .32, .34, C.coral], [.55, .18, 0, .14, .32, .34, C.coral],
-    [.28, .78, .1, .08, .34, .08, '#35686b'], [.28, 1.1, .1, .2, .2, .2, C.lime, 1], [-.22, .78, -.05, .2, .1, .2, C.gold], [-.22, .86, -.05, .1, .12, .1, C.gold], [0, .14, .41, .5, .1, .03, '#b9cfc8'], [0, .32, .41, .5, .1, .03, '#b9cfc8']]);
-  MODEL.eyes = vox([[-.2, -.13, 0, .16, .26, .03, C.lime, 1, 'z'], [.2, -.13, 0, .16, .26, .03, C.lime, 1, 'z']]);
-  MODEL.smile = vox([[0, 0, 0, .2, .05, .03, C.lime, 1, 'z'], [-.12, .05, 0, .05, .05, .03, C.lime, 1, 'z'], [.12, .05, 0, .05, .05, .03, C.lime, 1, 'z']]);
-  MODEL.drone = vox([[0, 0, 0, 1.3, .5, 1, '#20353b', 0, 'YyZzXx'], [0, .5, 0, .8, .2, .6, C.brick], [0, .1, -.52, .5, .32, .08, '#ff2a2a', 1, 'z'], [0, .15, .52, .7, .16, .06, C.coral, 1, 'Z'], [-1, .2, 0, .8, .1, .16, C.steel, 0, 'YyZzXx'], [1, .2, 0, .8, .1, .16, C.steel, 0, 'YyZzXx']]);
-  MODEL.rotor = vox([[0, 0, 0, 1.1, .05, .14, C.ice], [0, 0, 0, .14, .05, 1.1, C.ice]]);
+  // roll under: a hanging pink sign with arrows pointing down
+  k = new Kit();
+  for (const s of [-1, 1]) k.cyl(s * 1.05, 1.6, 0, .1, 3.2, C.steel, METAL).cyl(s * 1.05, .08, 0, .22, .16, C.rubber, SOFT);
+  k.box(0, 3.02, 0, 2.5, .3, .42, .14, C.iron, { s: 3, g: .8 }).box(0, 1.26, 0, 1.84, 1.66, .42, .2, '#8e1a52', { s: 4, ...SHINY });
+  for (const s of [-1, 1]) k.tube([s * .5, 2.9, 0], [s * .5, 3.1, 0], .06, C.steel, METAL);
+  k.tube([-.84, 1.24, .1], [.84, 1.24, .1], .075, C.pink, { ...LIT, n: 12 }); for (const s of [-1, 1]) k.tube([s * .88, 1.4, .16], [s * .88, 2.78, .16], .05, C.pink, LIT);
+  for (const y of [1.62, 2.12]) for (const s of [-1, 1]) k.tube([0, y, .24], [s * .5, y + .42, .24], .085, C.cream, { ...LIT, n: 10 });
+  MODEL.g = k.done(.8);
+
+  // go round: crates, a drum and a red cross
+  k = new Kit();
+  k.box(0, 0, 0, 2.1, 1.84, 1.8, .16, C.teal, { s: 3, g: .7 }); for (const y of [.12, 1.52]) k.box(0, y, 0, 2.18, .2, 1.88, .09, C.iron, { g: .7, m: .6 });
+  k.pane('Z', 0, .92, .915, 1.5, 1.04, '#0b2a30'); for (const s of [-1, 1]) k.tube([-.36, .92 - s * .36, .96], [.36, .92 + s * .36, .96], .09, C.coral, { ...LIT, n: 10 });
+  k.cyl(-.42, 2.42, -.05, .56, 1.14, C.coral, { b: .08, n: 28, ...SHINY }); for (const y of [2.12, 2.7]) k.ring(-.42, y, -.05, .565, .045, C.cream, { ...SHINY }); k.cyl(-.42, 3, -.05, .44, .06, C.steel, METAL);
+  k.box(.56, 1.86, .1, .84, .74, .9, .13, C.plum, { s: 3, g: .8 }).pane('Z', .56, 2.24, .556, .5, .34, C.lime, 1);
+  MODEL.f = k.done(.7);
+
+  const tram = (body, dark, sign, on) => {
+    const k = new Kit(), g = { s: 4, ...SHINY };
+    k.box(0, .34, -6.5, 2.08, 2.54, 13, .34, body, g).box(0, .1, -6.5, 1.8, .34, 12.3, .12, C.rubber, SOFT).box(0, .62, -6.5, 2.13, .22, 13.05, .1, dark, SHINY);
+    k.box(0, 2.72, -6.5, 1.72, .26, 12.5, .12, dark, { g: .7 });
+    k.slab(0, 1.72, .0, 1.74, 1.02, .24, .04, C.rubber, { g: .6 }).pane('Z', 0, 1.72, .056, 1.62, .9, on ? '#ffd9a0' : '#123c45', on ? .55 : 0);
+    k.slab(0, 2.5, .02, 1.36, .4, .16, .06, C.ink, { g: .7 }).text('Z', 0, 2.5, .085, 1.24, .31, sign, on ? C.cream : C.lime);
+    k.box(0, .3, .06, 1.8, .28, .24, .11, dark, SHINY);
+    for (const s of [-1, 1]) {
+      k.cyl(s * .7, .98, .02, .2, .12, C.steel, { axis: 'z', ...METAL }).ball(s * .7, .98, .04, .145, on ? '#fff3d6' : C.coral, { ...LIT, n: 14 });
+      const d = s > 0 ? 'X' : 'x'; for (let i = 0; i < 6; i++) k.pane(d, s * 1.043, 1.78, -1.55 - i * 1.98, 1.66, .98, on ? C.warm : i % 3 === 1 ? '#0f3a42' : pick(['#8fe9e0', C.warm, '#8fe9e0']), on || i % 3 !== 1 ? .9 : 0);
+      k.tube([s * .9, 2.93, -.4], [s * .9, 2.93, -12.6], .05, on ? C.coral : C.lime, LIT);
+    }
+    for (let i = 0; i < 4; i++) k.box(0, 2.9, -2 - i * 3.1, 1.2, .1, 1.7, .05, C.steel, { g: .7, m: .7 });
+    return k.done(.9);
+  };
+  MODEL.trams = [tram(C.teal, C.deep, 'DEPOT', 0), tram(C.white, C.coral, 'OFF', 0), tram('#2c5a94', '#1b3560', 'NIGHT', 0)];
+  MODEL.express = tram(C.coral, C.brick, 'FAST', 1);
+
+  // ramp to the roofs
+  k = new Kit();
+  { const a = Math.atan2(TOP, 5), L = Math.hypot(TOP, 5), sl = (z, up) => [0, TOP * -z / 5 + up, z];
+    k.geo(new THREE.ExtrudeGeometry(new THREE.Shape([[0, 0], [5, 0], [5, TOP - .1], [0, .02]].map(q => new THREE.Vector2(...q))), { depth: 1.9, bevelEnabled: true, bevelSize: .04, bevelThickness: .04, bevelSegments: 2 }).translate(0, 0, -.95).rotateY(Math.PI / 2), C.deep, { g: .7 });
+    for (const s of [-1, 1]) k.tube([s * .98, .1, 0], [s * .98, TOP, -5], .1, C.steel, { ...METAL, n: 10 });
+    for (let i = 0; i < 5; i++) { const z = -.75 - i * .92, m = sl(z - .3, .03), b = sl(z, .03); for (const s of [-1, 1]) k.tube([s * .62, b[1], b[2]], [0, m[1], m[2]], .07, C.lime, LIT); } }
+  MODEL.r = k.done(.6);
+
+  // bolts to collect: gold hex nuts
+  const hexagon = r => { const s = new THREE.Shape(); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + Math.PI / 6; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } s.closePath(); return s; };
+  const hx = hexagon(.4), hole = new THREE.Path(); hole.absarc(0, 0, .17, 0, Math.PI * 2, true); hx.holes.push(hole);
+  MODEL.nut = new Kit().geo(new THREE.ExtrudeGeometry(hx, { depth: .12, bevelEnabled: true, bevelSize: .05, bevelThickness: .06, bevelSegments: 2, curveSegments: 9 }).translate(0, 0, -.06), '#ffb81f', { m: .35, g: .9, e: .42 }).done();
+
+  k = new Kit(); // gantry over the street
+  for (const s of [-1, 1]) { k.box(s * 5.2, 0, 0, .5, 8.3, .5, .16, C.iron, { g: .7, m: .5 }); k.tube([s * 4.88, .6, .1], [s * 4.88, 7.9, .1], .06, C.coral, LIT); }
+  k.box(0, 8.1, 0, 11, .5, .5, .18, C.iron, { g: .7, m: .5 }).tube([-4.7, 8.02, .12], [4.7, 8.02, .12], .07, C.coral, LIT); for (const x of [-LW, 0, LW]) k.box(x, 7.55, .1, .7, .5, .3, .12, C.rubber, SOFT).ball(x, 7.8, .24, .13, C.lime, LIT);
+  MODEL.arch = k.done();
+
+  // ---- the robot, front faces -z. Same character as the app icon --------------------------
+  k = new Kit(); k.tube([0, .02, 0], [0, -.34, 0], .1, C.iron, { ...METAL, g: .6, n: 14 }).ball(0, -.12, 0, .125, C.steel, METAL).box(0, -.46, -.03, .32, .24, .46, .11, C.coral, { s: 4, ...SHINY }).box(0, -.52, -.03, .35, .09, .5, .045, C.white, { s: 3, g: .6 }); MODEL.leg = k.done();
+  k = new Kit(); k.ball(0, 0, 0, .165, C.coral, SHINY).tube([0, -.05, 0], [0, -.36, 0], .075, C.iron, { ...METAL, g: .6, n: 14 }).cyl(0, -.34, 0, .13, .12, C.coral, { b: .04, ...SHINY }).ball(0, -.47, 0, .145, C.white, SHINY); MODEL.arm = k.done();
+  k = new Kit();
+  k.box(0, .02, 0, .76, .56, .54, .2, C.white, { s: 5, ...SHINY }).ring(0, .06, 0, .26, .05, C.iron, SOFT).cyl(0, .6, 0, .24, .1, C.coral, { b: .045, n: 28, ...SHINY }); for (let i = 0; i < 2; i++) k.ring(0, .64 + i * .05, 0, .15, .03, C.rubber, { ...SOFT, n: 24 });
+  k.slab(0, .33, -.27, .3, .18, .07, .02, C.rubber, { back: 1, ...SHINY }).tube([-.07, .33, -.31], [.07, .33, -.31], .035, C.lime, LIT);
+  k.box(0, .08, .34, .56, .46, .24, .1, C.iron, { s: 4, g: .8, m: .4 }).box(0, .48, .34, .4, .08, .16, .04, C.coral, SHINY); for (const s of [-1, 1]) k.tube([s * .13, .17, .45], [s * .13, .45, .45], .062, C.lime, { ...LIT, n: 14, k: 5 });
+  MODEL.torso = k.done();
+  k = new Kit();
+  k.box(0, 0, 0, 1.06, .82, .88, .21, C.white, { s: 7, ...SHINY });
+  k.slab(0, .4, -.42, .9, .63, .17, .06, C.iron, { back: 1, g: .7, b: .025, n: 12 }).slab(0, .4, -.45, .82, .55, .14, .05, '#04100f', { back: 1, g: 1, b: .02, n: 12 });
+  k.box(0, .79, 0, .72, .12, .58, .055, C.coral, { s: 4, ...SHINY });
+  for (const s of [-1, 1]) k.cyl(s * .54, .38, 0, .235, .08, C.rubber, { axis: 'x', b: .02, n: 32, g: .6 }).cyl(s * .59, .38, 0, .21, .13, C.coral, { axis: 'x', b: .045, n: 32, ...SHINY }).ring(s * .655, .38, 0, .11, .016, C.steel, { rot: [0, Math.PI / 2, 0], ...METAL }).cyl(s * .65, .38, 0, .085, .03, C.rubber, { axis: 'x', b: .01, g: .7 });
+  for (let i = 0; i < 3; i++) k.tube([-.2, .24 + i * .12, .44], [.2, .24 + i * .12, .44], .026, C.iron, { ...SOFT, n: 10 });
+  MODEL.head = k.done();
+  MODEL.ant = new Kit().cyl(0, .01, 0, .085, .05, C.rubber, { b: .02 }).tube([0, 0, 0], [0, .32, 0], .025, C.steel, { ...METAL, n: 10 }).ball(0, .37, 0, .105, C.lime, { e: .85, g: 1, n: 24 }).done();
+  k = new Kit(); k.cyl(0, .01, 0, .125, .025, C.steel, { ...METAL, b: .01 }).cyl(0, .08, 0, .058, .16, C.gold, METAL); for (let i = 0; i < 4; i++) k.ring(0, .03 + i * .032, 0, .06, .012, C.gold, { ...METAL, rot: [Math.PI / 2 + .1, 0, 0], n: 18, k: 6 });
+  k.cyl(0, .165, 0, .135, .025, C.gold, { ...METAL, b: .01 }).geo(new THREE.ExtrudeGeometry(hexagon(.105), { depth: .08, bevelEnabled: true, bevelSize: .018, bevelThickness: .018, bevelSegments: 3 }).rotateX(-Math.PI / 2), C.gold, { ...METAL, at: [0, .19, 0] }); MODEL.bolt = k.done();
+  k = new Kit(); for (const s of [-1, 1]) k.slab(s * .2, 0, 0, .165, .25, .08, .01, C.lime, { back: 1, ...LIT, b: .004, n: 10, bs: 1 }); MODEL.eyes = k.done();
+  k = new Kit(); k.geo(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(V3(-.125, .05, 0), V3(0, -.065, 0), V3(.125, .05, 0)), 16, .018, 8), C.lime, LIT); for (const s of [-1, 1]) k.ball(s * .125, .05, 0, .018, C.lime, { ...LIT, n: 10 }); MODEL.smile = k.done();
+
+  k = new Kit(); // security drone
+  k.box(0, 0, 0, 1.3, .62, 1.1, .29, '#20333b', { s: 5, ...SHINY }).box(0, .5, 0, .8, .22, .66, .1, C.coral, { s: 3, ...SHINY }).cyl(0, .3, -.52, .24, .14, C.steel, { axis: 'z', ...METAL }).ball(0, .3, -.54, .18, '#ff2222', LIT);
+  k.tube([-.32, .34, .55], [.32, .34, .55], .07, '#ff3a2a', { ...LIT, n: 12 }); for (const s of [-1, 1]) k.tube([s * .5, .32, 0], [s * 1.35, .32, 0], .09, C.steel, METAL).ring(s * 1.35, .36, 0, .56, .07, C.iron, { ...SHINY, n: 36 }).cyl(s * 1.35, .34, 0, .13, .2, C.coral, { ...SHINY, b: .05 });
+  MODEL.drone = k.done(); MODEL.rotor = new Kit().box(0, 0, 0, 1, .03, .12, .015, C.steel, METAL).box(0, 0, 0, .12, .03, 1, .015, C.steel, METAL).done();
 }
 
-// One 24-long stretch of street. side is -1 (left) or 1 (right).
-const SIGNS = [['RAMEN', C.coral], ['PARTS', C.lime], ['HOTEL', C.ice], ['OIL', C.warm], ['REPAIR', C.pink], ['ARCADE', C.ice], ['FUSE', C.lime], ['CAFE', C.coral], ['SCRAP', C.warm], ['24H', C.pink], ['VOLT', C.lime], ['CLUB', C.coral]];
-function block(side, k) {
-  const b = [], X = x => side * x, wall = side > 0 ? 'x' : 'X';
-  b.push([X(4.95), 0, -12, 1.5, .3, 24, '#1a454a'], [X(4.2), 0, -12, .12, .34, 24, k % 2 ? C.teal : C.coral, 1]);
+// One 24-long stretch of street, with its lights. side is -1 (left) or 1 (right).
+const SIGN_COL = [C.coral, C.lime, C.ice, C.warm, C.pink, C.ice, C.lime, C.coral, C.warm, C.pink, C.lime, C.coral];
+function block(side, no) {
+  const k = new Kit(), hl = new Halos(), X = x => side * x, wall = side > 0 ? 'x' : 'X', away = side > 0 ? 'X' : 'x', neon = no % 2 ? '#22d3c5' : C.coral;
+  k.box(X(5.0), 0, -12, 1.6, .3, 24, .1, '#2c5157', { g: .6, skip: 'yzZ' }).tube([X(4.17), .2, 0], [X(4.17), .2, -24], .055, neon, { ...LIT, butt: 1 });
   for (let n = 0; n < 2; n++) {
-    const z0 = -n * 12 - 6, h = pick([11, 15, 19, 24, 31]) + rnd(-2, 2), d = 11.2, w = 8, set = rnd(0, 1.2), x = 5.8 + set;
-    const body = pick(['#17454a', '#1c3d52', '#123a3b', '#2b3f4c', '#3a3a45']);
-    b.push([X(x + w / 2), 0, z0, w, h, d, body, 0, 'YZ' + wall]);
-    b.push([X(x + w / 2 - .1), h, z0, w + .3, .4, d + .3, C.slate, 0, 'YZ' + wall]);
-    const lit = pick([[C.warm, C.warm, '#ff9d6b'], [C.ice, '#7fe0d6', C.warm], [C.warm, C.ice, C.pink]]);
-    // windows on the street wall and on the wall that faces you
-    for (let y = 4.4; y < h - 1.2; y += 1.9) {
-      for (let i = 0; i < 5; i++) { const on = Math.random() < .42; b.push([X(x - .03), y, z0 - 4.2 + i * 2.1, .06, 1.05, 1.2, on ? pick(lit) : '#0c2b30', on, wall]); }
-      for (let i = 0; i < 4; i++) { const on = Math.random() < .42; b.push([X(x + 1 + i * 1.9), y, z0 + d / 2 + .03, 1.1, 1.05, .06, on ? pick(lit) : '#0c2b30', on, 'Z']); }
+    const z0 = -n * 12 - 6, h = pick([11, 15, 19, 24, 31]) + rnd(-2, 2), d = 11.1, x = 5.8 + rnd(0, 1.1), zf = z0 + d / 2, sk = 'yz' + away;
+    const [body, trim] = pick([['#1d5a62', '#2f8088'], ['#274a72', '#3c6b9b'], ['#6b3340', '#a34c50'], ['#2b4a50', '#4b787c'], ['#54365e', '#7f5086'], ['#7a4a35', '#b77250']]);
+    k.box(X(x + 4), 0, z0, 8, h, d, .3, body, { g: .4, skip: sk }).box(X(x + 3.9), h - .15, z0, 8.4, .5, d + .4, .22, trim, { g: .5, skip: sk }).box(X(x + 3.9), 3.35, z0, 8.3, .32, d + .3, .15, trim, { g: .5, skip: sk });
+    const lit = pick([[C.warm, C.warm, '#ff9d6b'], [C.ice, '#7fe0d6', C.warm], [C.warm, C.ice, '#ff86b0']]);
+    for (let y = 5, r = 0; y < h - 1.2; y += 2, r++) {
+      for (let i = 0; i < 5; i++) { const on = Math.random() < .46; k.pane(wall, X(x - .02), y, z0 - 4.2 + i * 2.1, 1.3, 1.25, on ? pick(lit) : '#123740', on ? rnd(.6, 1) : 0); }
+      for (let i = 0; i < 4; i++) { const on = Math.random() < .46; k.pane('Z', X(x + 1.05 + i * 1.8), y, zf + .02, 1.2, 1.25, on ? pick(lit) : '#123740', on ? rnd(.6, 1) : 0); }
+      if (r % 3 === 1) { const i = Math.random() * 4 | 0; k.box(X(x - .22), y - 1.15, z0 - 4.2 + i * 2.1, .5, .5, .8, .1, C.steel, { g: .5, skip: away }); }
     }
-    // shop front
-    const s = pick([C.warm, C.coral, C.ice, '#7fe0d6']);
-    b.push([X(x - .05), .5, z0, .1, 2.1, 8.6, s, 1, wall], [X(x - .5), 2.9, z0, 1.2, .3, 9.4, pick([C.brick, C.teal, '#8f8a3a']), 0, 'YyZ' + wall]);
-    for (let i = 0; i < 5; i++) b.push([X(x - .12), .3, z0 - 3.8 + i * 1.9, .14, 2.5, .24, C.dark, 0, 'Z' + wall]);
-    // hanging sign, readable as you run at it
-    const [t, c] = SIGNS[(k * 2 + n * 5 + (side > 0 ? 3 : 0)) % SIGNS.length], u = .27, sh = t.length * 6 * u + .3, sy = Math.min(h - 1, 5 + sh + rnd(0, 1.5)), sx = x - .62;
-    b.push([X(sx), sy - sh, z0 + 4.6, 1.25, sh, .3, C.dark, 0, 'YyZXx'], [X(sx), sy, z0 + 4.6, 1.35, .1, .36, c, 1], [X(sx), sy - sh - .1, z0 + 4.6, 1.35, .1, .36, c, 1, 'YyZXx']);
-    b.push(...words(t, X(sx), sy - .5, z0 + 4.8, u, c, true));
-    // neon edges and roof clutter
-    if (Math.random() < .6) b.push([X(x - .06), 3.4, z0 + d / 2, .14, h - 3.6, .14, pick([C.coral, C.teal, C.pink]), 1, 'YZXx']);
-    if (Math.random() < .6) b.push([X(x + 2.5), h + .4, z0, 2.4, 2.2, 2.4, '#3a2a30', 0, 'YZXx'], [X(x + 2.5), h + 2.6, z0, 1.6, .4, 1.6, C.steel, 0, 'YZXx']);
-    b.push([X(x + 1), h, z0 + 2, .16, rnd(2, 5), .16, C.steel, 0, 'ZXx'], [X(x + 1), h + 5, z0 + 2, .3, .3, .3, C.coral, 1]);
-    if (Math.random() < .5) b.push([X(4.9), .3, z0 - 1, .9, 1.7, .8, pick([C.brick, C.teal])], [X(4.9), .9, z0 - .58, .66, .8, .04, C.ice, 1, 'Z']);
+    // shop: glowing glass, posts and a striped awning
+    const s = pick([C.warm, '#ff8a66', C.ice, '#ffd9a0']), aw = pick([C.coral, C.teal, C.plum, '#d98a2b']);
+    for (let i = 0; i < 4; i++) k.pane(wall, X(x - .03), 1.6, z0 - 3.6 + i * 2.4, 2.15, 2.2, s, .95);
+    k.box(X(x - .08), .25, z0, .3, .32, 9.9, .08, trim, { g: .5, skip: away });
+    for (let i = 0; i < 8; i++) k.box(X(x - .5), 2.86, z0 - 4.2 + i * 1.2, 1.35, .2, 1.2, .1, i % 2 ? C.cream : aw, { g: .5, skip: away, rot: [0, 0, side * .3] });
+    hl.add(X(x - .9), 1.5, z0 + 1, 5, 4.4, s, .16);
+    // neon sign, readable as you run at it
+    const q = (no * 2 + n * 5 + (side > 0 ? 3 : 0)) % TALL.length, t = TALL[q], c = SIGN_COL[q], w = 1.25, sh = t.length * w * 84 / 128, sy = Math.min(h - .8, 5.2 + sh + rnd(0, 1.5)), sx = X(x - .66), sz = z0 + 4.7;
+    k.box(sx, sy - sh - .14, sz, w + .2, sh + .28, .34, .15, '#0c2026', { s: 3, g: .8 }).text('Z', sx, sy - sh / 2, sz + .176, w, sh, t, c);
+    for (const u of [-1, 1]) k.tube([sx + u * (w / 2 + .1), sy - sh + .06, sz + .12], [sx + u * (w / 2 + .1), sy - .06, sz + .12], .04, c, LIT); hl.add(sx, sy - sh / 2, sz + .3, w * 3.2, sh * 1.7, c, .3);
+    if (Math.random() < .7) { const e = pick([C.coral, '#22d3c5', C.pink]); k.tube([X(x - .04), 3.9, zf + .02], [X(x - .04), h - .6, zf + .02], .06, e, LIT); hl.add(X(x - .04), h / 2 + 2, zf + .1, 1.6, h, e, .22); }
+    // roofs
+    if (Math.random() < .6) { k.cyl(X(x + 2.4), h + 1.7, z0, 1.1, 1.9, '#8a4a3a', { b: .1, g: .4 }).cyl(X(x + 2.4), h + 2.9, z0, 1.2, .6, C.iron, { r2: .2, b: .05 }); for (const u of [-1, 1]) k.tube([X(x + 2.4) + u * .7, h, z0 + .6], [X(x + 2.4) + u * .7, h + .9, z0 + .6], .07, C.iron, SOFT); }
+    k.tube([X(x + 1), h, z0 + 2], [X(x + 1), h + 3.6, z0 + 2], .06, C.steel, METAL).ball(X(x + 1), h + 3.7, z0 + 2, .16, '#ff4a3a', { ...LIT, n: 10 }); hl.add(X(x + 1), h + 3.7, z0 + 2.1, 2, 2, '#ff4a3a', .5);
+    if (Math.random() < .55) k.box(X(4.95), .3, z0 - 1, .85, 1.75, .8, .13, pick([C.coral, C.teal, '#2c5a94']), { s: 2, ...SHINY }).pane('Z', X(4.95), 1.42, z0 - .59, .62, .78, C.ice, .95);
+    else k.cyl(X(4.95), .6, z0 + 1, .3, .62, '#b5593f', { r2: .38, b: .05, g: .5 }).ball(X(4.95), 1.2, z0 + 1, .5, '#2f8a52', { g: .3, n: 12 }).ball(X(4.85), 1.55, z0 + .9, .34, '#3fa862', { g: .3, n: 10 });
   }
-  b.push([X(4.5), .3, -1, .16, 5.2, .16, C.steel], [X(3.9), 5.4, -1, 1.4, .14, .2, C.steel], [X(3.4), 5.26, -1, .6, .14, .24, C.warm, 1, 'YyZXx']);
-  return vox(b, true);
+  // street lamp with a curved arm
+  k.tube([X(4.5), .3, -1], [X(4.5), 4.9, -1], .08, C.iron, { ...METAL, g: .6 }).cyl(X(4.5), .45, -1, .17, .4, C.iron, { g: .6 }).geo(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(V3(X(4.5), 4.85, -1), V3(X(4.5), 5.7, -1), V3(X(3.55), 5.7, -1)), 10, .075, 8), C.iron, { ...METAL, g: .6 });
+  k.box(X(3.35), 5.52, -1, .8, .2, .38, .09, C.iron, { g: .7 }).box(X(3.33), 5.46, -1, .62, .1, .28, .05, '#ffe2b0', LIT); hl.add(X(3.33), 5.4, -.9, 3.4, 3.4, C.warm, .5).add(X(3.33), 3.2, -1, 3, 6, C.warm, .1);
+  return { solid: k.done(5), glow: hl.done() };
 }

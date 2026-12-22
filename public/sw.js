@@ -1,12 +1,12 @@
 // Keeps a copy of the whole game on the device so it opens and plays offline.
 // Page and game code: newest version when online, saved copy when offline or the network is slow.
 // Library, fonts and icons: saved copy first. Raise CACHE when you replace one of those files.
-const CACHE = 'loose-bolt-2';
+const CACHE = 'loose-bolt-3';
 const FILES = [
   '/', '/manifest.webmanifest',
-  '/js/sim.js', '/js/audio.js', '/js/pwa.js', '/js/models.js', '/js/game.js',
+  '/js/sim.js', '/js/audio.js', '/js/pwa.js', '/js/look.js', '/js/models.js', '/js/game.js',
   '/vendor/three-0.149.0.min.js',
-  '/fonts/bungee-latin-400.woff2', '/fonts/chakra-petch-latin-500.woff2', '/fonts/chakra-petch-latin-700.woff2',
+  '/fonts/lilita-one-latin-400.woff2', '/fonts/tilt-neon-latin-400.woff2', '/fonts/nunito-latin-700.woff2', '/fonts/nunito-latin-800.woff2',
   '/icons/robot-32.png', '/icons/robot-48.png', '/icons/robot-apple-180.png', '/icons/robot-192.png', '/icons/robot-512.png'
 ];
 const STABLE = /^\/(vendor|fonts|icons|screenshots)\//;
